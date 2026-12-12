@@ -1,3 +1,5 @@
+import { readStore, writeStore } from './storage'
+
 export type Audience = '考生' | '内部'
 export type ProofStatus = '待校' | '准印' | '退回'
 
@@ -15,15 +17,14 @@ export interface Proof extends ProofInput {
   enteredAt: string
 }
 
-const KEY = 'exam-proof-desk:print-proof-v1'
+export const PROOF_STORAGE_KEY = 'exam-proof-desk:print-proof-v1'
 
 export function listProofs(): Proof[] {
-  const value = localStorage.getItem(KEY)
-  return value ? JSON.parse(value) as Proof[] : []
+  return readStore<Proof[]>(PROOF_STORAGE_KEY, [])
 }
 
 function saveProofs(proofs: Proof[]): void {
-  localStorage.setItem(KEY, JSON.stringify(proofs))
+  writeStore(PROOF_STORAGE_KEY, proofs)
 }
 
 export function registerProof(input: ProofInput): Proof {
@@ -48,4 +49,17 @@ export function markProof(id: string, status: Exclude<ProofStatus, '待校'>): v
   if (!proof) throw new Error('找不到该份校样')
   proof.status = status
   saveProofs(proofs)
+}
+
+// 同一试卷、同一题号的考生校样可能被登记多份；下载时只保留最近一次准印的正文，
+// 避免考生校样出现两个相同题号。
+export function latestApprovedByNumber(proofs: Proof[]): Map<string, Proof> {
+  const chosen = new Map<string, Proof>()
+  for (const proof of proofs) {
+    if (proof.audience !== '考生' || proof.status !== '准印') continue
+    const key = `${proof.paper}::${proof.number}`
+    const current = chosen.get(key)
+    if (!current || proof.enteredAt >= current.enteredAt) chosen.set(key, proof)
+  }
+  return chosen
 }
